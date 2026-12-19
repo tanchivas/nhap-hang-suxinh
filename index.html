@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Su Xinh — Nhập Hàng KiotViet 1-Click</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- SheetJS (xlsx) để xuất file Excel .xlsx thật ngay trên trình duyệt -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- Font Awesome cho icon -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            kv: {
+              50: '#eff8ff',
+              100: '#dbeefe',
+              500: '#0070f4',
+              600: '#005fd1',
+              700: '#004ca8',
+            },
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f4f7fb;
+      color: #1e293b;
+    }
+
+    /* Tùy chỉnh thanh cuộn bảng */
+    .table-scroll::-webkit-scrollbar {
+      height: 8px;
+      width: 8px;
+    }
+    .table-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .table-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .table-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Hiệu ứng viền khi kéo thả ảnh vào */
+    .dropzone-active {
+      border-color: #0070f4 !important;
+      background-color: #eff8ff !important;
+      transform: scale(1.005);
+    }
+
+    /* Input trong bảng gọn gàng */
+    .cell-input {
+      width: 100%;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 0.5rem;
+      padding: 0.4rem 0.5rem;
+      font-size: 0.875rem;
+      transition: all 0.15s ease;
+    }
+    .cell-input:hover {
+      border-color: #cbd5e1;
+      background: #f8fafc;
+    }
+    .cell-input:focus {
+      outline: none;
+      border-color: #0070f4;
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(0, 112, 244, 0.12);
+    }
+
+    /* Ẩn mũi tên tăng giảm mặc định của input number */
+    input[type='number']::-webkit-inner-spin-button,
+    input[type='number']::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type='number'] {
+      -moz-appearance: textfield;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- Toast thông báo (thay thế alert) -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+  <!-- Thanh tiêu đề -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-kv-500 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
+          <i class="fa-solid fa-file-excel text-lg"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+            Su Xinh — Nhập Hàng KiotViet
+          </h1>
+          <p class="text-xs text-slate-500 hidden sm:block">
+            Kéo-thả ảnh hóa đơn → Gemini AI bóc tách → Xuất Excel chuẩn <span class="font-medium text-kv-600">KiotViet Import</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btn-toggle-settings" type="button"
+          class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition">
+          <i class="fa-solid fa-sliders text-kv-500"></i>
+          <span class="hidden sm:inline">Cấu hình</span>
+          <i id="settings-chevron" class="fa-solid fa-chevron-up text-[10px] text-slate-400 transition-transform"></i>
+        </button>
+
+        <button id="btn-export-top" type="button"
+          class="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-semibold shadow-sm shadow-emerald-600/20 transition disabled:opacity-50 disabled:cursor-not-allowed">
+          <i class="fa-solid fa-download"></i>
+          <span>Xuất Excel</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- 1. PHẦN CẤU HÌNH (Thu gọn / Mở rộng được) -->
+    <section id="settings-panel" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden transition-all">
+      <div class="px-5 py-3.5 bg-slate-50/70 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-gear text-kv-500 text-sm"></i>
+          <h2 class="text-sm font-semibold text-slate-800">Cấu hình mặc định & Quy tắc tính giá</h2>
+        </div>
+        <span class="text-[11px] text-slate-500 bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
+          Tự động lưu trên máy
+        </span>
+      </div>
+
+      <div class="p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+        <!-- Tên nhà cung cấp -->
+        <div class="lg:col-span-2">
+          <label for="cfg-supplier" class="block text-xs font-medium text-slate-600 mb-1.5">
+            Nhà cung cấp (ghép vào tên hàng)
+          </label>
+          <input id="cfg-supplier" type="text" placeholder="VD: Bảo Nhi Hồng Trang"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-kv-500 focus:ring-2 focus:ring-blue-100 transition" />
+        </div>
+
+        <!-- Hệ số giá bán -->
+        <div>
+          <label for="cfg-multiplier" class="block text-xs font-medium text-slate-600 mb-1.5">
+            Hệ số giá bán
+          </label>
+          <input id="cfg-multiplier" type="number" step="0.01" min="0.1" value="1.5"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-kv-600 focus:outline-none focus:border-kv-500 focus:ring-2 focus:ring-blue-100 transition" />
+        </div>
+
+        <!-- Nhóm hàng mặc định -->
+        <div>
+          <label for="cfg-category" class="block text-xs font-medium text-slate-600 mb-1.5">
+            Nhóm hàng(3 Cấp)
+          </label>
+          <input id="cfg-category" type="text" value="Thời trang"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-kv-500 focus:ring-2 focus:ring-blue-100 transition" />
+        </div>
+
+        <!-- ĐVT mặc định -->
+        <div>
+          <label for="cfg-unit" class="block text-xs font-medium text-slate-600 mb-1.5">
+            Đơn vị tính
+          </label>
+          <input id="cfg-unit" type="text" value="Cái"
+            class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-kv-500 focus:ring-2 focus:ring-blue-100 transition" />
+        </div>
+
+        <!-- Làm tròn 5.000đ -->
+        <div class="flex flex-col justify-end">
+          <label class="inline-flex items-center gap-2.5 cursor-pointer select-none py-2 px-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 transition">
+            <input id="cfg-round5k" type="checkbox" checked
+              class="w-4 h-4 rounded border-slate-300 text-kv-500 focus:ring-kv-500" />
+            <span class="text-xs font-medium text-slate-700">Làm tròn 5.000đ</span>
+          </label>
+        </div>
+
+        <!-- Gemini API Key -->
+        <div class="sm:col-span-2 lg:col-span-6 pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div class="flex-1">
+            <label for="cfg-apikey" class="block text-xs font-medium text-slate-600 mb-1">
+              Gemini API Key <span class="font-normal text-slate-400">(Tùy chọn nếu đang chạy trong Canvas — dùng trực tiếp nếu mở file .html rời trên máy)</span>
+            </label>
+            <div class="relative">
+              <input id="cfg-apikey" type="password" placeholder="Dán mã AIzaSy... vào đây (tự lưu vào localStorage)"
+                class="w-full pl-9 pr-10 py-2 rounded-xl border border-slate-200 text-sm font-mono focus:outline-none focus:border-kv-500 focus:ring-2 focus:ring-blue-100 transition" />
+              <i class="fa-solid fa-key text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <button id="btn-toggle-key" type="button" title="Hiện/Ẩn API Key"
+                class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600">
+                <i class="fa-regular fa-eye text-xs"></i>
+              </button>
+            </div>
+          </div>
+          <div class="sm:pt-5 flex items-center gap-2">
+            <button id="btn-apply-recalc" type="button"
+              class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-kv-50 hover:bg-kv-100 text-kv-600 text-xs font-semibold border border-blue-200 transition">
+              <i class="fa-solid fa-calculator"></i>
+              <span>Tính lại giá bán toàn bảng</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. KHU VỰC KÉO–THẢ & DÁN ẢNH HÓA ĐƠN -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+            <i class="fa-solid fa-images text-kv-500"></i>
+            Tải ảnh hóa đơn nhập hàng
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">
+            Hỗ trợ kéo thả nhiều ảnh (JPG, PNG, WEBP) hoặc bấm <kbd class="px-1.5 py-0.5 text-[11px] font-semibold bg-slate-100 border border-slate-300 rounded">Ctrl + V</kbd> để dán trực tiếp ảnh chụp màn hình Zalo.
+          </p>
+        </div>
+
+        <button id="btn-load-sample" type="button"
+          class="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-xs font-semibold transition">
+          <i class="fa-solid fa-flask"></i>
+          <span>Tải dữ liệu mẫu (Bảo Nhi Hồng Trang)</span>
+        </button>
+      </div>
+
+      <!-- Dropzone -->
+      <div id="dropzone"
+        class="relative border-2 border-dashed border-slate-300 rounded-2xl p-6 sm:p-8 text-center cursor-pointer transition-all hover:border-kv-500 hover:bg-kv-50/40">
+        <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp" multiple class="hidden" />
+        <div class="flex flex-col items-center justify-center gap-2.5 pointer-events-none">
+          <div class="w-12 h-12 rounded-2xl bg-kv-50 text-kv-500 flex items-center justify-center text-xl shadow-inner">
+            <i class="fa-solid fa-cloud-arrow-up"></i>
+          </div>
+          <div>
+            <p class="text-sm font-semibold text-slate-700">
+              Kéo thả ảnh hóa đơn vào đây, hoặc <span class="text-kv-600 underline">chọn từ máy</span>
+            </p>
+            <p class="text-xs text-slate-400 mt-1">
+              Mẹo: Chụp màn hình hóa đơn trên Zalo rồi nhấn <span class="font-medium text-slate-500">Ctrl+V</span> ở bất kỳ đâu trên trang này
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Danh sách thumbnail ảnh đã tải lên -->
+      <div id="preview-wrapper" class="hidden space-y-3">
+        <div class="flex items-center justify-between">
+          <p class="text-xs font-semibold text-slate-600">
+            Đã chọn <span id="image-count" class="text-kv-600">0</span> ảnh hóa đơn
+          </p>
+          <button id="btn-clear-images" type="button" class="text-xs text-rose-600 hover:text-rose-700 font-medium">
+            <i class="fa-regular fa-trash-can mr-1"></i>Xóa tất cả ảnh
+          </button>
+        </div>
+
+        <div id="image-list" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3"></div>
+      </div>
+
+      <!-- Nút hành động chính -->
+      <div class="pt-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+        <button id="btn-extract" type="button"
+          class="flex-1 inline-flex items-center justify-center gap-2.5 px-6 py-3 rounded-xl bg-gradient-to-r from-kv-500 to-indigo-600 hover:from-kv-600 hover:to-indigo-700 text-white text-sm font-semibold shadow-md shadow-blue-500/20 transition disabled:opacity-60 disabled:cursor-not-allowed">
+          <i id="extract-icon" class="fa-solid fa-wand-magic-sparkles"></i>
+          <span id="extract-text">Bóc tách hóa đơn bằng AI</span>
+        </button>
+
+        <label class="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-600 cursor-pointer select-none hover:bg-slate-100 transition">
+          <input id="cfg-append-mode" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-kv-500 focus:ring-kv-500" />
+          <span>Nối thêm vào bảng hiện tại</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- 3. THỐNG KÊ NHANH -->
+    <section class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-medium text-slate-500">Tổng mặt hàng</p>
+        <p id="stat-items" class="text-xl sm:text-2xl font-bold text-slate-900 mt-1">0</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-medium text-slate-500">Tổng tồn kho (SL)</p>
+        <p id="stat-qty" class="text-xl sm:text-2xl font-bold text-kv-600 mt-1">0</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-medium text-slate-500">Tổng tiền vốn</p>
+        <p id="stat-cost" class="text-xl sm:text-2xl font-bold text-slate-900 mt-1">0 đ</p>
+      </div>
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <p class="text-xs font-medium text-slate-500">Dự kiến doanh thu</p>
+        <p id="stat-revenue" class="text-xl sm:text-2xl font-bold text-emerald-600 mt-1">0 đ</p>
+      </div>
+    </section>
+
+    <!-- 4. BẢNG XEM TRƯỚC & CHỈNH SỬA TRỰC TIẾP (8 CỘT CHUẨN KIOTVIET) -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-800 flex items-center gap-2">
+            <i class="fa-solid fa-table text-emerald-600"></i>
+            Bảng xem trước chuẩn KiotViet Import (8 cột)
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">
+            Bấm trực tiếp vào bất kỳ ô nào để chỉnh sửa. Khi đổi <span class="font-medium text-slate-700">Giá vốn</span>, <span class="font-medium text-slate-700">Giá bán</span> sẽ tự tính lại.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-add-row" type="button"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition">
+            <i class="fa-solid fa-plus text-kv-500"></i>
+            <span>Thêm dòng thủ công</span>
+          </button>
+
+          <button id="btn-clear-table" type="button"
+            class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition">
+            <i class="fa-regular fa-trash-can"></i>
+            <span>Xóa bảng</span>
+          </button>
+
+          <button id="btn-export-bottom" type="button"
+            class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm shadow-emerald-600/20 transition disabled:opacity-50 disabled:cursor-not-allowed">
+            <i class="fa-solid fa-file-excel"></i>
+            <span>Xuất file .xlsx</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto table-scroll">
+        <table class="w-full min-w-[960px] text-left border-collapse">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+              <th class="py-3 px-2 text-center w-10">#</th>
+              <th class="py-3 px-2 w-28">Loại hàng</th>
+              <th class="py-3 px-2 w-28">Mã hàng</th>
+              <th class="py-3 px-2 min-w-[260px]">Tên hàng</th>
+              <th class="py-3 px-2 w-32">Nhóm hàng(3 Cấp)</th>
+              <th class="py-3 px-2 w-32 text-right">Giá bán</th>
+              <th class="py-3 px-2 w-32 text-right">Giá vốn</th>
+              <th class="py-3 px-2 w-24 text-right">Tồn kho</th>
+              <th class="py-3 px-2 w-24">Đơn vị tính</th>
+              <th class="py-3 px-2 w-12 text-center">Xóa</th>
+            </tr>
+          </thead>
+          <tbody id="table-body" class="divide-y divide-slate-100 text-sm"></tbody>
+        </table>
+      </div>
+
+      <!-- Trạng thái trống -->
+      <div id="empty-state" class="py-12 px-4 text-center">
+        <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center text-xl mb-3">
+          <i class="fa-regular fa-rectangle-list"></i>
+        </div>
+        <p class="text-sm font-medium text-slate-600">Chưa có dòng hàng nào</p>
+        <p class="text-xs text-slate-400 mt-1">
+          Hãy thả ảnh hóa đơn phía trên để AI bóc tách, hoặc bấm <strong>"Tải dữ liệu mẫu (Bảo Nhi Hồng Trang)"</strong> để dùng thử.
+        </p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 text-center text-xs text-slate-400">
+    Su Xinh — Công cụ hỗ trợ nhập hàng KiotViet chạy trực tiếp trên trình duyệt • Không lưu dữ liệu hóa đơn lên máy chủ
+  </footer>
+
+  <script>
+    /*************************************************************************
+     * 1. STATE & CẤU HÌNH MẶC ĐỊNH
+     *************************************************************************/
+    const STORAGE_KEY = 'suxinh_kiotviet_config_v1';
+    const HEADERS = [
+      'Loại hàng',
+      'Mã hàng',
+      'Tên hàng',
+      'Nhóm hàng(3 Cấp)',
+      'Giá bán',
+      'Giá vốn',
+      'Tồn kho',
+      'Đơn vị tính'
+    ];
+
+    let rows = [];
+    let uploadedImages = []; // { id, name, mimeType, base64, dataUrl }
+
+    // Dữ liệu mẫu khớp chính xác với file KiotViet_NhapHang_BaoNhiHongTrang_15122026-v4.xlsx
+    const SAMPLE_DATA = [
+      { type: 'Hàng hóa', code: '', name: 'set dạ 1 bảo nhi hồng trang (1)', category: 'Thời trang', cost: 360000, stock: 2, unit: 'Cái' },
+      { type: 'Hàng hóa', code: '', name: 'set dạ 2 bảo nhi hồng trang (2)', category: 'Thời trang', cost: 350000, stock: 3, unit: 'Cái' },
+      { type: 'Hàng hóa', code: '', name: 'set len 1 bảo nhi hồng trang (3)', category: 'Thời trang', cost: 330000, stock: 2, unit: 'Cái' },
+      { type: 'Hàng hóa', code: '', name: 'váy nhung bảo nhi hồng trang (4)', category: 'Thời trang', cost: 280000, stock: 4, unit: 'Cái' },
+      { type: 'Hàng hóa', code: '', name: 'áo khoác tweed bảo nhi hồng trang (5)', category: 'Thời trang', cost: 420000, stock: 2, unit: 'Cái' },
+      { type: 'Hàng hóa', code: '', name: 'chân váy xếp ly bảo nhi hồng trang (6)', category: 'Thời trang', cost: 145000, stock: 5, unit: 'Cái' },
+      { type: 'Hàng hóa', code: '', name: 'áo len cổ lọ bảo nhi hồng trang (7)', category: 'Thời trang', cost: 165000, stock: 4, unit: 'Cái' },
+      { type: 'Hàng hóa', code: '', name: 'quần suông cạp cao bảo nhi hồng trang (8)', category: 'Thời trang', cost: 195000, stock: 3, unit: 'Cái' }
+    ];
+
+    // DOM Elements
+    const el = {
+      settingsPanel: document.getElementById('settings-panel'),
+      btnToggleSettings: document.getElementById('btn-toggle-settings'),
+      settingsChevron: document.getElementById('settings-chevron'),
+      cfgSupplier: document.getElementById('cfg-supplier'),
+      cfgMultiplier: document.getElementById('cfg-multiplier'),
+      cfgCategory: document.getElementById('cfg-category'),
+      cfgUnit: document.getElementById('cfg-unit'),
+      cfgRound5k: document.getElementById('cfg-round5k'),
+      cfgApiKey: document.getElementById('cfg-apikey'),
+      cfgAppendMode: document.getElementById('cfg-append-mode'),
+      btnToggleKey: document.getElementById('btn-toggle-key'),
+      btnApplyRecalc: document.getElementById('btn-apply-recalc'),
+      dropzone: document.getElementById('dropzone'),
+      fileInput: document.getElementById('file-input'),
+      previewWrapper: document.getElementById('preview-wrapper'),
+      imageCount: document.getElementById('image-count'),
+      imageList: document.getElementById('image-list'),
+      btnClearImages: document.getElementById('btn-clear-images'),
+      btnExtract: document.getElementById('btn-extract'),
+      extractIcon: document.getElementById('extract-icon'),
+      extractText: document.getElementById('extract-text'),
+      btnLoadSample: document.getElementById('btn-load-sample'),
+      tableBody: document.getElementById('table-body'),
+      emptyState: document.getElementById('empty-state'),
+      btnAddRow: document.getElementById('btn-add-row'),
+      btnClearTable: document.getElementById('btn-clear-table'),
+      btnExportTop: document.getElementById('btn-export-top'),
+      btnExportBottom: document.getElementById('btn-export-bottom'),
+      statItems: document.getElementById('stat-items'),
+      statQty: document.getElementById('stat-qty'),
+      statCost: document.getElementById('stat-cost'),
+      statRevenue: document.getElementById('stat-revenue'),
+      toastContainer: document.getElementById('toast-container'),
+    };
+
+    /*************************************************************************
+     * 2. TIỆN ÍCH (Toast, Tính giá, Format số, LocalStorage)
+     *************************************************************************/
+    function showToast(message, type = 'info') {
+      const colors = {
+        success: 'bg-emerald-600 text-white border-emerald-700',
+        error: 'bg-rose-600 text-white border-rose-700',
+        warning: 'bg-amber-500 text-white border-amber-600',
+        info: 'bg-slate-800 text-white border-slate-900',
+      };
+      const icons = {
+        success: 'fa-circle-check',
+        error: 'fa-circle-exclamation',
+        warning: 'fa-triangle-exclamation',
+        info: 'fa-circle-info',
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto flex items-start gap-2.5 px-4 py-3 rounded-xl border shadow-lg text-xs sm:text-sm font-medium transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} mt-0.5"></i><span class="flex-1">${message}</span>`;
+
+      el.toastContainer.appendChild(toast);
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-x-4');
+        setTimeout(() => toast.remove(), 300);
+      }, 3600);
+    }
+
+    function formatVND(num) {
+      const n = Number(num) || 0;
+      return n.toLocaleString('vi-VN') + ' đ';
+    }
+
+    function calcSalePrice(costPrice) {
+      const cost = Number(costPrice) || 0;
+      if (cost <= 0) return 0;
+      const multiplier = parseFloat(el.cfgMultiplier.value) || 1.5;
+      let raw = cost * multiplier;
+      if (el.cfgRound5k.checked) {
+        // Làm tròn về bội số 5.000đ gần nhất
+        raw = Math.round(raw / 5000) * 5000;
+      } else {
+        raw = Math.round(raw);
+      }
+      return raw;
+    }
+
+    function saveConfig() {
+      const config = {
+        supplier: el.cfgSupplier.value,
+        multiplier: el.cfgMultiplier.value,
+        category: el.cfgCategory.value,
+        unit: el.cfgUnit.value,
+        round5k: el.cfgRound5k.checked,
+        apiKey: el.cfgApiKey.value.trim(),
+      };
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+      } catch (e) {
+        console.warn('Không lưu được localStorage:', e);
+      }
+    }
+
+    function loadConfig() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const cfg = JSON.parse(raw);
+        if (cfg.supplier !== undefined) el.cfgSupplier.value = cfg.supplier;
+        if (cfg.multiplier !== undefined) el.cfgMultiplier.value = cfg.multiplier;
+        if (cfg.category !== undefined) el.cfgCategory.value = cfg.category;
+        if (cfg.unit !== undefined) el.cfgUnit.value = cfg.unit;
+        if (cfg.round5k !== undefined) el.cfgRound5k.checked = cfg.round5k;
+        if (cfg.apiKey !== undefined) el.cfgApiKey.value = cfg.apiKey;
+      } catch (e) {
+        console.warn('Không đọc được localStorage:', e);
+      }
+    }
+
+    function removeVietnameseTones(str) {
+      return str
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/đ/g, 'd')
+        .replace(/Đ/g, 'D')
+        .replace(/[^a-zA-Z0-9]/g, '');
+    }
+
+    /*************************************************************************
+     * 3. XỬ LÝ ẢNH HÓA ĐƠN (Kéo thả, Chọn file, Dán Ctrl+V)
+     *************************************************************************/
+    function handleFiles(fileList) {
+      const files = Array.from(fileList || []).filter((f) => f.type.startsWith('image/'));
+      if (!files.length) {
+        showToast('Vui lòng chọn file ảnh hợp lệ (JPG, PNG, WEBP).', 'warning');
+        return;
+      }
+
+      files.forEach((file) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const dataUrl = e.target.result;
+          const base64 = dataUrl.split(',')[1];
+          uploadedImages.push({
+            id: Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+            name: file.name || `anh_hoa_don_${uploadedImages.length + 1}.png`,
+            mimeType: file.type || 'image/png',
+            base64,
+            dataUrl,
+          });
+          renderImages();
+        };
+        reader.readAsDataURL(file);
+      });
+
+      showToast(`Đã thêm ${files.length} ảnh hóa đơn.`, 'success');
+    }
+
+    function renderImages() {
+      el.imageCount.textContent = uploadedImages.length;
+      if (uploadedImages.length === 0) {
+        el.previewWrapper.classList.add('hidden');
+        el.imageList.innerHTML = '';
+        return;
+      }
+
+      el.previewWrapper.classList.remove('hidden');
+      el.imageList.innerHTML = uploadedImages
+        .map(
+          (img) => `
+          <div class="group relative rounded-xl overflow-hidden border border-slate-200 bg-slate-50 aspect-square shadow-sm">
+            <img src="${img.dataUrl}" alt="${img.name}" class="w-full h-full object-cover" />
+            <button type="button" data-remove-img="${img.id}" title="Xóa ảnh này"
+              class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white text-xs flex items-center justify-center shadow transition">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+            <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-2 py-1">
+              <p class="text-[10px] text-white truncate">${img.name}</p>
+            </div>
+          </div>
+        `
+        )
+        .join('');
+
+      el.imageList.querySelectorAll('[data-remove-img]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const id = btn.getAttribute('data-remove-img');
+          uploadedImages = uploadedImages.filter((item) => item.id !== id);
+          renderImages();
+        });
+      });
+    }
+
+    /*************************************************************************
+     * 4. GỌI GEMINI API BÓC TÁCH HÓA ĐƠN
+     *************************************************************************/
+    async function fetchWithBackoff(url, options, maxRetries = 3) {
+      let delay = 1000;
+      for (let i = 0; i < maxRetries; i++) {
+        const res = await fetch(url, options);
+        if (res.ok) return res;
+        if (res.status === 429 || res.status >= 500) {
+          await new Promise((r) => setTimeout(r, delay));
+          delay *= 2;
+          continue;
+        }
+        return res;
+      }
+      return fetch(url, options);
+    }
+
+    function setLoading(isLoading) {
+      el.btnExtract.disabled = isLoading;
+      if (isLoading) {
+        el.extractIcon.className = 'fa-solid fa-spinner fa-spin';
+        el.extractText.textContent = 'Đang bóc tách hóa đơn bằng AI...';
+      } else {
+        el.extractIcon.className = 'fa-solid fa-wand-magic-sparkles';
+        el.extractText.textContent = 'Bóc tách hóa đơn bằng AI';
+      }
+    }
+
+    async function extractWithGemini() {
+      if (uploadedImages.length === 0) {
+        showToast('Bạn chưa tải hoặc dán ảnh hóa đơn nào.', 'warning');
+        return;
+      }
+
+      const apiKey = el.cfgApiKey.value.trim(); // Nếu chạy trong Canvas, chuỗi rỗng sẽ tự được hệ thống cấp key
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+
+      const supplierName = el.cfgSupplier.value.trim();
+      const startIndex = el.cfgAppendMode.checked ? rows.length + 1 : 1;
+
+      const prompt = `Bạn là trợ lý nhập hàng chuyên nghiệp cho shop thời trang Su Xinh (dùng phần mềm KiotViet).
+Hãy đọc toàn bộ các ảnh hóa đơn mua hàng được cung cấp và trích xuất tất cả các dòng sản phẩm.
+
+Quy tắc bắt buộc:
+1. "name": Tên hàng viết chữ thường toàn bộ. Nếu có tên nhà cung cấp là "${supplierName}", hãy ghép vào cuối tên hàng rồi thêm số thứ tự trong ngoặc bắt đầu từ (${startIndex}). Ví dụ: "set dạ 1 bảo nhi hồng trang (1)". Nếu không có tên nhà cung cấp thì chỉ ghi tên hàng viết thường kèm số thứ tự trong ngoặc, ví dụ: "set dạ 1 (1)".
+2. "cost": Giá nhập / đơn giá vốn (số nguyên VNĐ, KHÔNG nhân hệ số, bỏ dấu chấm/phẩy/đơn vị tiền tệ). Ví dụ 360k -> 360000.
+3. "stock": Số lượng nhập (số nguyên, nếu trên hóa đơn không ghi số lượng thì mặc định là 1).
+4. Bỏ qua các dòng tổng cộng, phí ship, tiền giảm giá, chiết khấu, số tài khoản, thông tin liên hệ.
+
+Chỉ trả về JSON hợp lệ theo schema đã yêu cầu.`;
+
+      const parts = [{ text: prompt }];
+      uploadedImages.forEach((img) => {
+        parts.push({
+          inlineData: {
+            mimeType: img.mimeType,
+            data: img.base64,
+          },
+        });
+      });
+
+      const payload = {
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                name: { type: 'STRING' },
+                cost: { type: 'NUMBER' },
+                stock: { type: 'NUMBER' },
+              },
+              required: ['name', 'cost', 'stock'],
+            },
+          },
+        },
+      };
+
+      setLoading(true);
+      try {
+        const response = await fetchWithBackoff(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          const msg = data?.error?.message || `Lỗi API (${response.status}). Hãy kiểm tra lại Gemini API Key.`;
+          throw new Error(msg);
+        }
+
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+        if (!rawText) {
+          throw new Error('AI không trả về dữ liệu. Hãy thử lại với ảnh rõ nét hơn.');
+        }
+
+        const parsed = JSON.parse(rawText);
+        if (!Array.isArray(parsed) || parsed.length === 0) {
+          throw new Error('Không tìm thấy mặt hàng nào trên hóa đơn.');
+        }
+
+        const defaultCat = el.cfgCategory.value.trim() || 'Thời trang';
+        const defaultUnit = el.cfgUnit.value.trim() || 'Cái';
+
+        const newRows = parsed.map((item) => {
+          const cost = Math.round(Number(item.cost) || 0);
+          return {
+            type: 'Hàng hóa',
+            code: '',
+            name: String(item.name || '').trim().toLowerCase(),
+            category: defaultCat,
+            sale: calcSalePrice(cost),
+            cost,
+            stock: Math.max(1, Math.round(Number(item.stock) || 1)),
+            unit: defaultUnit,
+          };
+        });
+
+        if (el.cfgAppendMode.checked) {
+          rows = rows.concat(newRows);
+        } else {
+          rows = newRows;
+        }
+
+        renderTable();
+        showToast(`Đã bóc tách thành công ${newRows.length} mặt hàng!`, 'success');
+      } catch (err) {
+        console.error(err);
+        showToast(err.message || 'Có lỗi khi gọi Gemini API.', 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    /*************************************************************************
+     * 5. HIỂN THỊ & CHỈNH SỬA BẢNG 8 CỘT CHUẨN KIOTVIET
+     *************************************************************************/
+    function updateStats() {
+      const totalItems = rows.length;
+      const totalQty = rows.reduce((sum, r) => sum + (Number(r.stock) || 0), 0);
+      const totalCost = rows.reduce((sum, r) => sum + (Number(r.cost) || 0) * (Number(r.stock) || 0), 0);
+      const totalRevenue = rows.reduce((sum, r) => sum + (Number(r.sale) || 0) * (Number(r.stock) || 0), 0);
+
+      el.statItems.textContent = totalItems.toLocaleString('vi-VN');
+      el.statQty.textContent = totalQty.toLocaleString('vi-VN');
+      el.statCost.textContent = formatVND(totalCost);
+      el.statRevenue.textContent = formatVND(totalRevenue);
+
+      const disabled = totalItems === 0;
+      el.btnExportTop.disabled = disabled;
+      el.btnExportBottom.disabled = disabled;
+    }
+
+    function escapeHtml(text) {
+      return String(text ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderTable() {
+      if (rows.length === 0) {
+        el.tableBody.innerHTML = '';
+        el.emptyState.classList.remove('hidden');
+        updateStats();
+        return;
+      }
+
+      el.emptyState.classList.add('hidden');
+      el.tableBody.innerHTML = rows
+        .map(
+          (row, idx) => `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="py-2 px-2 text-center text-xs text-slate-400 font-medium">${idx + 1}</td>
+            <td class="py-1.5 px-1">
+              <input type="text" class="cell-input" data-idx="${idx}" data-field="type" value="${escapeHtml(row.type)}" />
+            </td>
+            <td class="py-1.5 px-1">
+              <input type="text" class="cell-input text-slate-500" placeholder="(Tự sinh)" data-idx="${idx}" data-field="code" value="${escapeHtml(row.code)}" />
+            </td>
+            <td class="py-1.5 px-1">
+              <input type="text" class="cell-input font-medium text-slate-800" data-idx="${idx}" data-field="name" value="${escapeHtml(row.name)}" />
+            </td>
+            <td class="py-1.5 px-1">
+              <input type="text" class="cell-input" data-idx="${idx}" data-field="category" value="${escapeHtml(row.category)}" />
+            </td>
+            <td class="py-1.5 px-1">
+              <input type="number" class="cell-input text-right font-semibold text-emerald-700" data-idx="${idx}" data-field="sale" value="${Number(row.sale) || 0}" />
+            </td>
+            <td class="py-1.5 px-1">
+              <input type="number" class="cell-input text-right font-medium text-slate-700" data-idx="${idx}" data-field="cost" value="${Number(row.cost) || 0}" />
+            </td>
+            <td class="py-1.5 px-1">
+              <input type="number" min="0" class="cell-input text-right font-semibold text-kv-600" data-idx="${idx}" data-field="stock" value="${Number(row.stock) || 0}" />
+            </td>
+            <td class="py-1.5 px-1">
+              <input type="text" class="cell-input" data-idx="${idx}" data-field="unit" value="${escapeHtml(row.unit)}" />
+            </td>
+            <td class="py-1.5 px-2 text-center">
+              <button type="button" data-del-row="${idx}" title="Xóa dòng này"
+                class="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 inline-flex items-center justify-center transition">
+                <i class="fa-regular fa-trash-can text-xs"></i>
+              </button>
+            </td>
+          </tr>
+        `
+        )
+        .join('');
+
+      // Gắn sự kiện chỉnh sửa ô
+      el.tableBody.querySelectorAll('.cell-input').forEach((input) => {
+        input.addEventListener('input', (e) => {
+          const idx = parseInt(input.getAttribute('data-idx'), 10);
+          const field = input.getAttribute('data-field');
+          if (!rows[idx]) return;
+
+          if (field === 'cost') {
+            const newCost = Number(e.target.value) || 0;
+            rows[idx].cost = newCost;
+            rows[idx].sale = calcSalePrice(newCost);
+            // Cập nhật trực tiếp ô Giá bán cùng dòng để không mất focus ô đang gõ
+            const saleInput = el.tableBody.querySelector(`[data-idx="${idx}"][data-field="sale"]`);
+            if (saleInput) saleInput.value = rows[idx].sale;
+          } else if (field === 'sale' || field === 'stock') {
+            rows[idx][field] = Number(e.target.value) || 0;
+          } else {
+            rows[idx][field] = e.target.value;
+          }
+
+          updateStats();
+        });
+      });
+
+      // Gắn sự kiện xóa dòng
+      el.tableBody.querySelectorAll('[data-del-row]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = parseInt(btn.getAttribute('data-del-row'), 10);
+          rows.splice(idx, 1);
+          renderTable();
+        });
+      });
+
+      updateStats();
+    }
+
+    function recalculateAllPrices() {
+      if (rows.length === 0) {
+        showToast('Bảng đang trống, chưa có dòng hàng để tính lại.', 'warning');
+        return;
+      }
+      rows = rows.map((r) => ({
+        ...r,
+        sale: calcSalePrice(r.cost),
+      }));
+      renderTable();
+      showToast('Đã tính lại Giá bán toàn bảng theo hệ số mới!', 'success');
+    }
+
+    /*************************************************************************
+     * 6. XUẤT FILE EXCEL (.xlsx) CHUẨN FORM KIOTVIET IMPORT
+     *************************************************************************/
+    function exportToExcel() {
+      if (rows.length === 0) {
+        showToast('Không có dữ liệu để xuất Excel.', 'warning');
+        return;
+      }
+
+      if (typeof XLSX === 'undefined') {
+        showToast('Chưa tải được thư viện xuất Excel (SheetJS). Hãy kiểm tra kết nối mạng.', 'error');
+        return;
+      }
+
+      // Chuẩn bị mảng 2 chiều với đúng 8 cột và kiểu số thật cho Giá bán, Giá vốn, Tồn kho
+      const aoa = [HEADERS];
+      rows.forEach((r) => {
+        aoa.push([
+          r.type || 'Hàng hóa',
+          r.code || '',
+          r.name || '',
+          r.category || 'Thời trang',
+          Number(r.sale) || 0,
+          Number(r.cost) || 0,
+          Number(r.stock) || 0,
+          r.unit || 'Cái',
+        ]);
+      });
+
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+      // Căn độ rộng cột dễ nhìn khi mở bằng Excel
+      ws['!cols'] = [
+        { wch: 12 }, // Loại hàng
+        { wch: 14 }, // Mã hàng
+        { wch: 42 }, // Tên hàng
+        { wch: 18 }, // Nhóm hàng(3 Cấp)
+        { wch: 14 }, // Giá bán
+        { wch: 14 }, // Giá vốn
+        { wch: 10 }, // Tồn kho
+        { wch: 12 }, // Đơn vị tính
+      ];
+
+      // Đảm bảo định dạng số chuẩn (t: 'n') cho 3 cột Giá bán (4), Giá vốn (5), Tồn kho (6)
+      for (let r = 1; r <= rows.length; r++) {
+        [4, 5, 6].forEach((c) => {
+          const ref = XLSX.utils.encode_cell({ r, c });
+          if (ws[ref]) {
+            ws[ref].t = 'n';
+            ws[ref].v = Number(ws[ref].v) || 0;
+          }
+        });
+      }
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'KiotViet Import');
+
+      const supplierClean = removeVietnameseTones(el.cfgSupplier.value.trim()) || 'SuXinh';
+      const now = new Date();
+      const dd = String(now.getDate()).padStart(2, '0');
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const yyyy = now.getFullYear();
+      const fileName = `KiotViet_NhapHang_${supplierClean}_${dd}${mm}${yyyy}.xlsx`;
+
+      XLSX.writeFile(wb, fileName);
+      showToast(`Đã xuất file: ${fileName}`, 'success');
+    }
+
+    /*************************************************************************
+     * 7. GẮN SỰ KIỆN GIAO DIỆN
+     *************************************************************************/
+    // Thu gọn / mở rộng cấu hình
+    el.btnToggleSettings.addEventListener('click', () => {
+      el.settingsPanel.classList.toggle('hidden');
+      el.settingsChevron.classList.toggle('rotate-180');
+    });
+
+    // Tự động lưu cấu hình khi thay đổi
+    [el.cfgSupplier, el.cfgMultiplier, el.cfgCategory, el.cfgUnit, el.cfgRound5k, el.cfgApiKey].forEach((input) => {
+      input.addEventListener('change', saveConfig);
+      input.addEventListener('input', saveConfig);
+    });
+
+    // Tự tính lại giá bán khi đổi hệ số hoặc checkbox làm tròn
+    el.cfgMultiplier.addEventListener('change', () => {
+      if (rows.length > 0) recalculateAllPrices();
+    });
+    el.cfgRound5k.addEventListener('change', () => {
+      if (rows.length > 0) recalculateAllPrices();
+    });
+
+    // Hiện / ẩn API Key
+    el.btnToggleKey.addEventListener('click', () => {
+      const isPass = el.cfgApiKey.type === 'password';
+      el.cfgApiKey.type = isPass ? 'text' : 'password';
+      el.btnToggleKey.innerHTML = isPass
+        ? '<i class="fa-regular fa-eye-slash text-xs"></i>'
+        : '<i class="fa-regular fa-eye text-xs"></i>';
+    });
+
+    el.btnApplyRecalc.addEventListener('click', recalculateAllPrices);
+
+    // Chọn & Kéo thả ảnh
+    el.dropzone.addEventListener('click', () => el.fileInput.click());
+    el.fileInput.addEventListener('change', (e) => {
+      handleFiles(e.target.files);
+      el.fileInput.value = '';
+    });
+
+    ['dragenter', 'dragover'].forEach((evt) => {
+      el.dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        el.dropzone.classList.add('dropzone-active');
+      });
+    });
+
+    ['dragleave', 'drop'].forEach((evt) => {
+      el.dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        el.dropzone.classList.remove('dropzone-active');
+      });
+    });
+
+    el.dropzone.addEventListener('drop', (e) => {
+      handleFiles(e.dataTransfer.files);
+    });
+
+    // Hỗ trợ dán ảnh trực tiếp bằng Ctrl+V ở bất kỳ đâu trên trang
+    window.addEventListener('paste', (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imageFiles = [];
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.startsWith('image/')) {
+          const f = items[i].getAsFile();
+          if (f) imageFiles.push(f);
+        }
+      }
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        handleFiles(imageFiles);
+      }
+    });
+
+    el.btnClearImages.addEventListener('click', () => {
+      uploadedImages = [];
+      renderImages();
+      showToast('Đã xóa tất cả ảnh hóa đơn.', 'info');
+    });
+
+    el.btnExtract.addEventListener('click', extractWithGemini);
+
+    // Tải dữ liệu mẫu Bảo Nhi Hồng Trang
+    el.btnLoadSample.addEventListener('click', () => {
+      el.cfgSupplier.value = 'Bảo Nhi Hồng Trang';
+      el.cfgMultiplier.value = '1.5';
+      el.cfgRound5k.checked = true;
+      el.cfgCategory.value = 'Thời trang';
+      el.cfgUnit.value = 'Cái';
+      saveConfig();
+
+      rows = SAMPLE_DATA.map((item) => ({
+        ...item,
+        sale: calcSalePrice(item.cost),
+      }));
+      renderTable();
+      showToast('Đã tải 8 dòng hàng mẫu (Bảo Nhi Hồng Trang)!', 'success');
+    });
+
+    // Thêm dòng thủ công
+    el.btnAddRow.addEventListener('click', () => {
+      const supplier = el.cfgSupplier.value.trim().toLowerCase();
+      const idx = rows.length + 1;
+      rows.push({
+        type: 'Hàng hóa',
+        code: '',
+        name: supplier ? `mẫu mới ${supplier} (${idx})` : `mẫu mới (${idx})`,
+        category: el.cfgCategory.value.trim() || 'Thời trang',
+        sale: 0,
+        cost: 0,
+        stock: 1,
+        unit: el.cfgUnit.value.trim() || 'Cái',
+      });
+      renderTable();
+    });
+
+    // Xóa bảng
+    el.btnClearTable.addEventListener('click', () => {
+      if (rows.length === 0) return;
+      rows = [];
+      renderTable();
+      showToast('Đã xóa toàn bộ dòng trong bảng.', 'info');
+    });
+
+    // Xuất Excel
+    el.btnExportTop.addEventListener('click', exportToExcel);
+    el.btnExportBottom.addEventListener('click', exportToExcel);
+
+    // Khởi chạy
+    loadConfig();
+    renderTable();
+  </script>
+</body>
+</html>
